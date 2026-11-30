@@ -15,6 +15,8 @@ import {
   ToggleLeft,
   ToggleRight,
 } from '@lucide/vue'
+import MenuForm from '@/components/MenuForm.vue'
+import KategoriForm from '@/components/KategoriForm.vue'
 
 const router = useRouter()
 const kategori = ref([])
@@ -25,10 +27,14 @@ const toggleLoading = ref({})
 const uploadLoading = ref({})
 const uploadError = ref({})
 
+const formBuka = ref(false)
+const menuDiedit = ref(null)
+const kategoriBuka = ref(false)
+
 const rupiah = (n) => 'Rp\u00A0' + Number(n).toLocaleString('id-ID')
 
 async function fetchData() {
-  loading.value = true
+  loading.value = !kategori.value.length
   errorMsg.value = ''
   const { data, error } = await supabase
     .from('kategori')
@@ -44,6 +50,27 @@ async function fetchData() {
 async function handleLogout() {
   await supabase.auth.signOut()
   router.push('/login')
+}
+
+function bukaForm(menu = null) {
+  menuDiedit.value = menu
+  formBuka.value = true
+}
+
+async function selesaiSimpan() {
+  formBuka.value = false
+  await fetchData()
+}
+
+async function hapusMenu(menu) {
+  if (!window.confirm(`Hapus menu "${menu.nama}"?`)) return
+
+  const { data, error } = await supabase.from('menu').delete().eq('id', menu.id).select()
+  if (error || !data?.length) {
+    window.alert(error?.message ?? 'Gagal menghapus menu.')
+    return
+  }
+  await fetchData()
 }
 
 async function toggleStatus(menu) {
@@ -136,7 +163,11 @@ onMounted(fetchData)
     </header>
 
     <main class="main">
+      <KategoriForm v-if="kategoriBuka" :kategori="kategori" @close="kategoriBuka = false" @changed="fetchData" />
       <!-- Loading -->
+      <button v-if="!loading" class="retry-btn tambah-btn" @click="kategoriBuka = true">
+        Kelola Kategori
+      </button>
       <div v-if="loading" class="state-box">
         <div class="loader"></div>
         <p>Memuat data menu…</p>
@@ -166,26 +197,18 @@ onMounted(fetchData)
           <div class="divider-line"></div>
         </div>
 
+        <button class="retry-btn tambah-btn" @click="bukaForm()">+ Tambah Menu</button>
+
         <section v-for="kat in kategori" :key="kat.id" class="section">
           <h2 class="section-title">{{ kat.nama }}</h2>
 
           <div v-if="!kat.menu?.length" class="empty-cat">Belum ada menu di kategori ini.</div>
 
           <div v-else class="grid">
-            <article
-              v-for="menu in kat.menu"
-              :key="menu.id"
-              class="card"
-              :class="{ kosong: !menu.tersedia }"
-            >
+            <article v-for="menu in kat.menu" :key="menu.id" class="card" :class="{ kosong: !menu.tersedia }">
               <!-- Foto -->
               <div class="foto-wrap">
-                <img
-                  v-if="menu.foto_url"
-                  :src="menu.foto_url"
-                  :alt="menu.nama"
-                  class="foto"
-                />
+                <img v-if="menu.foto_url" :src="menu.foto_url" :alt="menu.nama" class="foto" />
                 <div v-else class="foto-placeholder">
                   <Camera :size="28" :stroke-width="1.2" />
                   <span>Belum ada foto</span>
@@ -206,12 +229,8 @@ onMounted(fetchData)
                 <p class="menu-harga">{{ rupiah(menu.harga) }}</p>
 
                 <!-- Toggle status -->
-                <button
-                  class="toggle-btn"
-                  :class="menu.tersedia ? 'toggle-tersedia' : 'toggle-kosong'"
-                  :disabled="toggleLoading[menu.id]"
-                  @click="toggleStatus(menu)"
-                >
+                <button class="toggle-btn" :class="menu.tersedia ? 'toggle-tersedia' : 'toggle-kosong'"
+                  :disabled="toggleLoading[menu.id]" @click="toggleStatus(menu)">
                   <span v-if="toggleLoading[menu.id]" class="spinner-sm"></span>
                   <template v-else>
                     <ToggleRight v-if="menu.tersedia" :size="15" :stroke-width="1.8" />
@@ -221,23 +240,21 @@ onMounted(fetchData)
                 </button>
 
                 <!-- Upload foto -->
-                <label
-                  class="upload-label"
-                  :class="{ 'upload-busy': uploadLoading[menu.id] }"
-                >
+                <label class="upload-label" :class="{ 'upload-busy': uploadLoading[menu.id] }">
                   <span v-if="uploadLoading[menu.id]" class="spinner-sm"></span>
                   <template v-else>
                     <Upload :size="13" :stroke-width="1.8" />
                     <span>Ganti Foto</span>
                   </template>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    class="hidden-input"
-                    :disabled="uploadLoading[menu.id]"
-                    @change="handleUpload(menu, $event)"
-                  />
+                  <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden-input"
+                    :disabled="uploadLoading[menu.id]" @change="handleUpload(menu, $event)" />
                 </label>
+
+                <!-- Edit & hapus -->
+                <div class="aksi">
+                  <button class="toggle-btn toggle-tersedia" @click="bukaForm(menu)">Edit</button>
+                  <button class="toggle-btn hapus-btn" @click="hapusMenu(menu)">Hapus</button>
+                </div>
 
                 <p v-if="uploadError[menu.id]" class="upload-error">
                   <AlertTriangle :size="12" :stroke-width="1.8" />
@@ -249,6 +266,9 @@ onMounted(fetchData)
         </section>
       </template>
     </main>
+
+    <MenuForm v-if="formBuka" :menu="menuDiedit" :kategori="kategori" @close="formBuka = false"
+      @saved="selesaiSimpan" />
   </div>
 </template>
 
@@ -260,17 +280,19 @@ onMounted(fetchData)
 /* Charcoal Taupe #685746  |  Muted Antique Gold #A78A68  */
 /* ────────────────────────────────────────────────────── */
 
-*, *::before, *::after { box-sizing: border-box; }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
 
 .page {
   min-height: 100dvh;
   background-color: #0F131E;
   background-image:
-    repeating-linear-gradient(
-      45deg, transparent, transparent 60px,
+    repeating-linear-gradient(45deg, transparent, transparent 60px,
       rgba(204, 161, 104, 0.025) 60px,
-      rgba(204, 161, 104, 0.025) 61px
-    );
+      rgba(204, 161, 104, 0.025) 61px);
   font-family: 'Georgia', 'Times New Roman', serif;
   color: #EFC695;
 }
@@ -285,6 +307,7 @@ onMounted(fetchData)
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
+
 .navbar-inner {
   max-width: 900px;
   margin: 0 auto;
@@ -294,7 +317,11 @@ onMounted(fetchData)
   justify-content: space-between;
 }
 
-.brand { display: flex; align-items: center; gap: 8px; }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 .brand-crown {
   color: #EFC695;
@@ -309,7 +336,11 @@ onMounted(fetchData)
   text-transform: uppercase;
   color: #EFC695;
 }
-.brand-accent { color: #CCA168; }
+
+.brand-accent {
+  color: #CCA168;
+}
+
 .brand-sub {
   font-size: 10px;
   letter-spacing: 3px;
@@ -334,6 +365,7 @@ onMounted(fetchData)
   letter-spacing: 1px;
   transition: border-color 0.2s, color 0.2s, background 0.2s;
 }
+
 .logout-btn:hover {
   border-color: #CCA168;
   color: #EFC695;
@@ -354,14 +386,17 @@ onMounted(fetchData)
   gap: 14px;
   margin-bottom: 28px;
 }
+
 .divider-line {
   flex: 1;
   height: 1px;
   background: linear-gradient(90deg, transparent, #685746);
 }
+
 .page-title .divider-line:last-child {
   background: linear-gradient(90deg, #685746, transparent);
 }
+
 .heading {
   font-size: 13px;
   letter-spacing: 5px;
@@ -384,7 +419,10 @@ onMounted(fetchData)
   font-size: 15px;
   letter-spacing: 1px;
 }
-.error-state { color: #f4a0a0; }
+
+.error-state {
+  color: #f4a0a0;
+}
 
 .loader {
   width: 36px;
@@ -394,7 +432,12 @@ onMounted(fetchData)
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
 .retry-btn {
   display: flex;
@@ -412,10 +455,15 @@ onMounted(fetchData)
   letter-spacing: 1px;
   transition: background 0.2s;
 }
-.retry-btn:hover { background: rgba(220, 80, 80, 0.1); }
+
+.retry-btn:hover {
+  background: rgba(220, 80, 80, 0.1);
+}
 
 /* ── Section ─────────────────────────────────────────── */
-.section { margin-bottom: 36px; }
+.section {
+  margin-bottom: 36px;
+}
 
 .section-title {
   font-size: 11px;
@@ -429,6 +477,7 @@ onMounted(fetchData)
   align-items: center;
   gap: 10px;
 }
+
 .section-title::before {
   content: '';
   display: inline-block;
@@ -461,10 +510,12 @@ onMounted(fetchData)
   transition: border-color 0.25s, box-shadow 0.25s, opacity 0.25s;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
+
 .card:hover {
   border-color: rgba(204, 161, 104, 0.5);
   box-shadow: 0 6px 28px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(204, 161, 104, 0.1);
 }
+
 .card.kosong {
   opacity: 0.55;
   border-color: rgba(104, 87, 70, 0.2);
@@ -477,6 +528,7 @@ onMounted(fetchData)
   aspect-ratio: 1;
   overflow: hidden;
 }
+
 .foto {
   width: 100%;
   height: 100%;
@@ -484,7 +536,10 @@ onMounted(fetchData)
   display: block;
   transition: transform 0.3s;
 }
-.card:hover .foto { transform: scale(1.04); }
+
+.card:hover .foto {
+  transform: scale(1.04);
+}
 
 .foto-placeholder {
   width: 100%;
@@ -516,11 +571,13 @@ onMounted(fetchData)
   align-items: center;
   gap: 4px;
 }
+
 .badge-tersedia {
   background: rgba(15, 19, 30, 0.85);
   color: #EFC695;
   border: 1px solid rgba(239, 198, 149, 0.4);
 }
+
 .badge-kosong {
   background: rgba(15, 19, 30, 0.85);
   color: #685746;
@@ -580,23 +637,33 @@ onMounted(fetchData)
   justify-content: center;
   gap: 6px;
 }
-.toggle-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.toggle-btn:not(:disabled):active { transform: scale(0.97); }
+
+.toggle-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.toggle-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
 
 .toggle-tersedia {
   background: rgba(204, 161, 104, 0.1);
   border-color: rgba(204, 161, 104, 0.4);
   color: #CCA168;
 }
+
 .toggle-tersedia:hover:not(:disabled) {
   background: rgba(204, 161, 104, 0.18);
   border-color: #CCA168;
 }
+
 .toggle-kosong {
   background: rgba(104, 87, 70, 0.1);
   border-color: rgba(104, 87, 70, 0.4);
   color: #A78A68;
 }
+
 .toggle-kosong:hover:not(:disabled) {
   background: rgba(104, 87, 70, 0.18);
   border-color: #685746;
@@ -621,14 +688,21 @@ onMounted(fetchData)
   font-family: inherit;
   min-height: 36px;
 }
+
 .upload-label:hover:not(.upload-busy) {
   background: rgba(239, 198, 149, 0.12);
   border-color: rgba(204, 161, 104, 0.6);
   color: #EFC695;
 }
-.upload-busy { opacity: 0.6; cursor: not-allowed; }
 
-.hidden-input { display: none; }
+.upload-busy {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hidden-input {
+  display: none;
+}
 
 .upload-error {
   font-size: 11px;
@@ -650,5 +724,22 @@ onMounted(fetchData)
   animation: spin 0.7s linear infinite;
   display: inline-block;
   flex-shrink: 0;
+}
+
+.tambah-btn {
+  margin: 0 0 20px;
+  color: #EFC695;
+  border-color: #CCA168;
+}
+
+.aksi {
+  display: flex;
+  gap: 6px;
+}
+
+.hapus-btn {
+  color: #f4a0a0;
+  border-color: rgba(220, 80, 80, 0.4);
+  background: transparent;
 }
 </style>
